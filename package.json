@@ -7,7 +7,8 @@
     "build": "vite build",
     "backend:dev": "tsx watch backend/src/main.ts",
     "backend:build": "tsc -p backend/tsconfig.json",
-    "backend:start": "node backend/dist/main.js"
+    "backend:start": "node backend/dist/main.js",
+    "start:all": "npm run build && npm run backend:build && npm run backend:start"
   },
   "dependencies": {
     "@vitejs/plugin-vue": "^6.1.2",

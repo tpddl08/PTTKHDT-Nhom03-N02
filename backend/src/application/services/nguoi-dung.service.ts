@@ -21,7 +21,7 @@ export function listUsers(query=''){return userRepository.search(query).map(publ
 export function saveUser(data:Row,actor:string){
   const user={...data,maNguoiDung:String(data.maNguoiDung??'').trim(),hoTen:String(data.hoTen??'').trim(),loaiNguoiDung:String(data.loaiNguoiDung??''),ngaySinh:data.ngaySinh||'2000-01-01',trangThai:data.trangThai||'Hoạt động',maHS:data.loaiNguoiDung==='HocSinh'?data.maNguoiDung:null,maGV:data.loaiNguoiDung==='GiaoVien'?data.maNguoiDung:null};
   if(!user.maNguoiDung||!user.hoTen||!['HocSinh','GiaoVien','QuanTriVien'].includes(user.loaiNguoiDung))throw new AppError('Vui lòng nhập mã, họ tên và vai trò hợp lệ');
-  return publicUser(userRepository.save(user,passwordHash(String(data.matKhau||'123456')),actor));
+  return publicUser(userRepository.save(user,passwordHash(String(data.matKhau||'12345678')),actor));
 }
 
 export function toggleUser(id:string,actor:string){const result=userRepository.toggle(id,actor);if(!result)throw new AppError('Không tìm thấy tài khoản');return result;}

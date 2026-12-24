@@ -10,9 +10,9 @@
 
 ## Chức năng
 
-- Học sinh: xem ca thi, làm bài với đồng hồ đếm ngược, tự lưu đáp án, tiếp tục bài đang làm sau khi đăng nhập lại, nộp bài và xem kết quả. Đáp án chi tiết chỉ hiện khi chính sách cho phép và mọi ca thi của môn đã kết thúc.
-- Giáo viên: tiếp nhận cấu trúc theo chương/mức độ, quản lý ngân hàng câu hỏi, sinh đề và ca thi theo cấu trúc, xem báo cáo và xuất Excel.
-- Quản trị viên: tạo/cập nhật/tìm kiếm tài khoản, khóa hoặc mở tài khoản; quản lý danh mục môn học và xem lịch thi.
+- Học sinh: làm bài thi trực tuyến với đồng hồ đếm ngược, tự lưu đáp án, tiếp tục bài đang làm sau khi đăng nhập lại, nộp bài và xem kết quả thi. Đáp án chi tiết chỉ hiện khi chính sách cho phép và mọi ca thi của môn đã kết thúc.
+- Giáo viên: nhập cấu trúc bài thi theo chương/mức độ, quản lý ngân hàng câu hỏi, tạo đề thi theo cấu trúc, lập báo cáo kết quả thi và xuất Excel (`.xlsx`).
+- Quản trị viên hệ thống: quản lý người dùng (thêm/sửa/xóa/khóa/tìm kiếm tài khoản) và quản lý ca thi (gắn đề thi, kiểm tra trùng khung giờ).
 - Backend tự cập nhật trạng thái ca thi theo lịch và chấm điểm khi nộp bài.
 
 ## Yêu cầu
@@ -29,13 +29,19 @@ Mở PowerShell tại thư mục dự án. Cài gói lần đầu:
 npm.cmd install
 ```
 
-Khởi động backend và SQLite ở cửa sổ PowerShell thứ nhất:
+Chạy cả frontend và backend bằng **một lệnh duy nhất** (khuyên dùng):
+
+```powershell
+npm.cmd run start:all
+```
+
+Sau đó mở trình duyệt tại `http://127.0.0.1:8000` (Express tự phục vụ cả API `/api` lẫn giao diện từ `dist/`).
+
+Hoặc chạy chế độ phát triển (2 cửa sổ PowerShell riêng):
 
 ```powershell
 npm.cmd run backend:dev
 ```
-
-Khởi động Vue ở cửa sổ thứ hai:
 
 ```powershell
 npm.cmd start
@@ -43,17 +49,9 @@ npm.cmd start
 
 Mở `http://127.0.0.1:5173`. Vite chuyển tiếp `/api` đến Express tại `http://127.0.0.1:8000`.
 
-Để tạo bản frontend production và biên dịch/chạy backend:
-
-```powershell
-npm.cmd run build
-npm.cmd run backend:build
-npm.cmd run backend:start
-```
-
 ## Tài khoản mẫu
 
-Các tài khoản sau đều dùng mật khẩu `123456`:
+Các tài khoản sau đều dùng mật khẩu `12345678`:
 
 | Vai trò | Mã đăng nhập |
 |---|---|

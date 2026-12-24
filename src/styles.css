@@ -348,8 +348,17 @@ table.grid-table td.text-left {
   text-align: left;
 }
 
+table.grid-table tbody tr:hover {
+  background: #eff6ff;
+}
+
 table.grid-table tr.selected-row {
-  background: #e8f0fe;
+  background: #bfdbfe;
+  font-weight: 700;
+}
+
+table.grid-table tr.selected-row td {
+  border-color: #13335e;
 }
 
 .status-locked {
@@ -435,9 +444,9 @@ table.grid-table tr.selected-row {
 }
 
 .q-num.answered {
-  background: #1b4680;
+  background: #157f3d;
   color: #ffffff;
-  border-color: #1b4680;
+  border-color: #0f5c2c;
 }
 
 .q-num.current {
@@ -465,9 +474,9 @@ table.grid-table tr.selected-row {
   border: 1.5px solid #222222;
 }
 
-.swatch.blue {
-  background: #1b4680;
-  border-color: #1b4680;
+.swatch.green {
+  background: #157f3d;
+  border-color: #0f5c2c;
 }
 
 .swatch.white {
@@ -524,9 +533,47 @@ table.grid-table tr.selected-row {
   color: #b8232c;
 }
 
+/* Result summary cards (Page 3) */
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(160px, 1fr));
+  gap: 14px;
+}
+
+.summary-card {
+  border: 1.5px solid #222222;
+  padding: 16px 12px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 15px;
+  background: #ffffff;
+}
+
+.summary-card.primary {
+  background: #1b4680;
+  border-color: #13335e;
+  color: #ffffff;
+}
+
+.text-green {
+  color: #157f3d;
+  font-weight: 700;
+}
+
+.text-red {
+  color: #b8232c;
+  font-weight: 700;
+}
+
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 @media (max-width: 900px) {
   .exam-split,
   .form-grid-2,
+  .summary-grid,
   .login-row,
   .form-field {
     grid-template-columns: 1fr;

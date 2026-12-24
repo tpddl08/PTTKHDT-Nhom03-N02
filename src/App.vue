@@ -11,6 +11,7 @@ const loginForm = reactive({ maNguoiDung: '', matKhau: '' });
 
 const calls = ref<any[]>([]);
 const subjects = ref<any[]>([]);
+const exams = ref<any[]>([]);
 const structures = ref<any[]>([]);
 const questions = ref<any[]>([]);
 const users = ref<any[]>([]);
@@ -23,19 +24,22 @@ const activeQuestion = ref(0);
 const timer = ref('--:--');
 const lastSavedAt = ref('');
 const selectedCallId = ref('');
+const selectedResultId = ref('');
 const review = ref<any>(null);
 
 const selectedStructureId = ref('');
 const selectedSubjectFilter = ref('TOAN');
-const showNewStructure = ref(false);
+const editingAllocationIndex = ref<number | null>(null);
 const showQuestionForm = ref(false);
 const structureForm = reactive<any>({
   maCauTruc: '',
   maMon: 'TOAN',
   tongSoCau: 10,
   thoiGianLamBai: 30,
+  tenKyThi: '',
   phanBo: [{ chuong: 'Chương 1', mucDo: 'Nhận biết', soCau: 10 }],
 });
+const allocationDraft = reactive({ chuong: 'Chương 1', mucDo: 'Nhận biết', soCau: 1 });
 
 const examForm = reactive<any>({
   tenKyThi: '',
@@ -78,7 +82,7 @@ const editingCall = ref(false);
 const callForm = reactive<any>({
   maCaThi: '',
   tenKyThi: '',
-  maMon: 'TOAN',
+  maDe: '',
   soLuotLamToiDa: 1,
   trangThai: 'Chờ mở',
   thoiGianMo: '',
@@ -145,9 +149,19 @@ watch(structures, list => {
   }
 });
 
-watch(openCalls, list => {
-  if (list.length && !list.some(c => c.maCaThi === selectedCallId.value)) {
-    selectedCallId.value = list[0].maCaThi;
+const selectedResult = computed(() =>
+  results.value.find(r => r.maBaiLam === selectedResultId.value) || results.value[0] || null
+);
+
+watch(results, list => {
+  if (list.length && !list.some(r => r.maBaiLam === selectedResultId.value)) {
+    selectedResultId.value = list[0].maBaiLam;
+  }
+});
+
+watch(exams, list => {
+  if (list.length && !callForm.maDe) {
+    callForm.maDe = list[0].maDe;
   }
 });
 
@@ -277,12 +291,16 @@ async function loadAll() {
   if (isTeacher.value) {
     jobs.push(
       get('structures').then(x => (structures.value = x)),
+      get('exams').then(x => (exams.value = x)),
       get('questions').then(x => (questions.value = x)),
       loadReport()
     );
   }
   if (isAdmin.value) {
-    jobs.push(fetchUsers());
+    jobs.push(
+      get('exams').then(x => (exams.value = x)),
+      fetchUsers()
+    );
   }
   try {
     await Promise.all(jobs);
@@ -375,19 +393,41 @@ async function submitExam(automatic = false) {
   }
 }
 
+function addOrUpdateAllocation() {
+  const row = {
+    chuong: allocationDraft.chuong.trim(),
+    mucDo: allocationDraft.mucDo,
+    soCau: Number(allocationDraft.soCau),
+  };
+  if (!row.chuong || row.soCau < 1) {
+    error.value = 'Vui lòng nhập tên chương và số câu hợp lệ';
+    return;
+  }
+  if (editingAllocationIndex.value !== null) {
+    structureForm.phanBo[editingAllocationIndex.value] = row;
+    editingAllocationIndex.value = null;
+  } else {
+    structureForm.phanBo.push(row);
+  }
+  Object.assign(allocationDraft, { chuong: '', mucDo: 'Nhận biết', soCau: 1 });
+}
+
+function editAllocation(index: number) {
+  editingAllocationIndex.value = index;
+  Object.assign(allocationDraft, { ...structureForm.phanBo[index] });
+}
+
 async function saveStructure() {
+  error.value = '';
   try {
-    await post('structures', structureForm);
-    notice.value = 'Đã lưu cấu trúc bài thi';
-    showNewStructure.value = false;
+    const code = structureForm.maCauTruc.trim() || `CT${String(structures.value.length + 1).padStart(2, '0')}`;
+    await post('structures', { ...structureForm, maCauTruc: code });
+    notice.value = `Đã lưu cấu trúc bài thi ${code.toUpperCase()}`;
+    structureForm.maCauTruc = '';
     structures.value = await get('structures');
   } catch (e) {
     showError(e, 'Không thể lưu cấu trúc');
   }
-}
-
-function addAllocation() {
-  structureForm.phanBo.push({ chuong: '', mucDo: 'Nhận biết', soCau: 1 });
 }
 
 function removeAllocation(index: number) {
@@ -400,10 +440,12 @@ async function createExam() {
   try {
     const payload = {
       ...examForm,
-      maCauTruc: examForm.maCauTruc || activeStructure.value?.maCauTruc || '',
+      maCauTruc: examForm.maCauTruc || createStructure.value?.maCauTruc || '',
     };
     const result = await post('exams', payload);
-    notice.value = `Đã tạo đề ${result.maDe} và ca thi ${result.maCaThi}`;
+    notice.value = result.maCaThi
+      ? `Đã tạo đề ${result.maDe} và ca thi ${result.maCaThi}`
+      : `Đã tạo đề thi ${result.maDe} (Chờ mở)`;
     Object.assign(examForm, {
       tenKyThi: '',
       maCauTruc: structures.value[0]?.maCauTruc || '',
@@ -412,11 +454,39 @@ async function createExam() {
       thoiGianKetThuc: '',
       soLuotLamToiDa: 1,
     });
-    calls.value = await get('calls');
+    const [nextCalls, nextExams] = await Promise.all([get('calls'), get('exams')]);
+    calls.value = nextCalls;
+    exams.value = nextExams;
   } catch (e) {
     showError(e, 'Không thể tạo đề thi');
   } finally {
     busy.value = false;
+  }
+}
+
+const excelInput = ref<HTMLInputElement | null>(null);
+
+async function onImportExcel(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  error.value = '';
+  notice.value = '';
+  busy.value = true;
+  try {
+    const buffer = await file.arrayBuffer();
+    let binary = '';
+    new Uint8Array(buffer).forEach(b => (binary += String.fromCharCode(b)));
+    const fileBase64 = btoa(binary);
+    const res = await post('questions/import', { fileBase64 });
+    notice.value = `Đã nhập ${res.imported} câu hỏi từ file Excel` + (res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : '');
+    if (res.errors?.length) error.value = res.errors.slice(0, 3).join(' | ');
+    structures.value = await get('structures');
+  } catch (e) {
+    showError(e, 'Không thể nhập câu hỏi từ file Excel');
+  } finally {
+    busy.value = false;
+    input.value = '';
   }
 }
 
@@ -517,7 +587,7 @@ function selectCall(c: any) {
   Object.assign(callForm, {
     maCaThi: c.maCaThi,
     tenKyThi: c.tenKyThi,
-    maMon: c.maMon || 'TOAN',
+    maDe: c.maDe || exams.value[0]?.maDe || '',
     soLuotLamToiDa: c.soLuotLamToiDa || 1,
     trangThai: c.trangThai || 'Chờ mở',
     thoiGianMo: c.thoiGianMo ? String(c.thoiGianMo).slice(0, 16) : '',
@@ -530,7 +600,7 @@ function resetCallForm() {
   Object.assign(callForm, {
     maCaThi: '',
     tenKyThi: '',
-    maMon: subjects.value[0]?.maMon || 'TOAN',
+    maDe: exams.value[0]?.maDe || '',
     soLuotLamToiDa: 1,
     trangThai: 'Chờ mở',
     thoiGianMo: '',
@@ -620,7 +690,23 @@ async function exportReport() {
   }
 }
 
+function chosenOptionText(q: any) {
+  const opt = q.phuongAn?.find((o: any) => o.maPhuongAn === q.maPhuongAn);
+  return opt ? opt.noiDung : 'Chưa chọn';
+}
+
+function correctOptionText(q: any) {
+  const opt = q.phuongAn?.find((o: any) => Number(o.laDapAnDung) === 1);
+  return opt ? opt.noiDung : '—';
+}
+
+function isQuestionCorrect(q: any) {
+  const opt = q.phuongAn?.find((o: any) => o.maPhuongAn === q.maPhuongAn);
+  return Boolean(opt && Number(opt.laDapAnDung) === 1);
+}
+
 async function viewReview(row: any) {
+  if (!row) return;
   review.value = null;
   try {
     review.value = await get(`results/${encodeURIComponent(row.maBaiLam)}/review`);
@@ -657,7 +743,7 @@ onUnmounted(() => {
         </div>
       </form>
       <div class="demo-hint">
-        <b>Tài khoản demo (mật khẩu: 123456):</b> Quản trị: <code>admin</code> | Giáo viên: <code>gv001</code> | Học sinh: <code>hs001</code>, <code>hs002</code>, <code>hs003</code>
+        <b>Tài khoản demo (mật khẩu: 12345678):</b> Quản trị: <code>admin</code> | Giáo viên: <code>gv001</code> | Học sinh: <code>hs001</code>, <code>hs002</code>, <code>hs003</code>
       </div>
     </section>
   </div>
@@ -763,7 +849,7 @@ onUnmounted(() => {
               </button>
             </div>
             <div class="q-legend">
-              <div class="q-legend-item"><span class="swatch blue"></span> Nền xanh: Đã làm</div>
+              <div class="q-legend-item"><span class="swatch green"></span> Nền xanh lá: Đã làm</div>
               <div class="q-legend-item"><span class="swatch white"></span> Nền trắng: Chưa làm</div>
             </div>
           </aside>
@@ -800,150 +886,148 @@ onUnmounted(() => {
         </section>
       </template>
 
-      <!-- Kết quả thi (Học sinh) -->
+      <!-- Page 3: Xem kết quả thi (Học sinh) -->
       <template v-else-if="page === 'results'">
+        <div class="inline-group">
+          <label>Chọn ca thi:</label>
+          <select v-model="selectedResultId" class="w-lg" @change="review = null">
+            <option v-if="!results.length" value="">Chưa có bài thi đã nộp</option>
+            <option v-for="r in results" :key="r.maBaiLam" :value="r.maBaiLam">
+              {{ r.maCaThi }} - {{ r.tenKyThi }} (Đã nộp bài)
+            </option>
+          </select>
+          <button class="btn btn-blue" :disabled="!selectedResult" @click="review = null">Xem kết quả</button>
+        </div>
+
+        <section v-if="selectedResult" class="box">
+          <div class="box-title">Tóm tắt kết quả bài thi</div>
+          <div class="summary-grid">
+            <div class="summary-card primary">Điểm số: {{ Number(selectedResult.diem).toFixed(2) }} / 10</div>
+            <div class="summary-card text-green">
+              Số câu đúng: {{ selectedResult.soCauDung }} / {{ selectedResult.soCauDung + selectedResult.soCauSai }}
+            </div>
+            <div class="summary-card text-red">
+              Số câu sai: {{ selectedResult.soCauSai }} / {{ selectedResult.soCauDung + selectedResult.soCauSai }}
+            </div>
+            <div class="summary-card">Tổng thời gian: {{ Math.max(1, Math.round(selectedResult.tongThoiGian / 60)) }} phút</div>
+          </div>
+        </section>
+
         <section class="box">
-          <div class="box-title">Kết quả các bài thi đã hoàn thành</div>
-          <div class="table-wrap">
+          <div class="box-title">Chi tiết đáp án (chỉ hiển thị khi nhà trường cho phép và mọi ca thi của môn đã kết thúc)</div>
+          <p v-if="!selectedResult">Bạn chưa có kết quả thi.</p>
+          <p v-else-if="!review" class="note-text">Nhấn "Xem đáp án" để kiểm tra chi tiết từng câu.</p>
+          <p v-else-if="!review.allowed" class="login-error">{{ review.message }}</p>
+          <div v-else class="table-wrap">
             <table class="grid-table">
               <thead>
                 <tr>
-                  <th>Kỳ thi</th>
-                  <th>Môn học</th>
-                  <th>Thời gian nộp</th>
-                  <th>Số câu đúng / sai</th>
-                  <th>Điểm</th>
-                  <th>Đáp án</th>
+                  <th>STT</th>
+                  <th>Nội dung câu hỏi</th>
+                  <th>Đáp án đã chọn</th>
+                  <th>Đáp án đúng</th>
+                  <th>Kết quả</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="r in results" :key="r.maBaiLam">
-                  <td class="text-left">{{ r.tenKyThi }}</td>
-                  <td>{{ r.tenMon }}</td>
-                  <td>{{ formatDateTime(r.thoiDiemNop) }}</td>
-                  <td>{{ r.soCauDung }} / {{ r.soCauSai }}</td>
-                  <td><b>{{ Number(r.diem).toFixed(2) }}</b></td>
-                  <td><button class="btn btn-blue" @click="viewReview(r)">Xem đáp án</button></td>
-                </tr>
-                <tr v-if="!results.length">
-                  <td colspan="6">Bạn chưa có kết quả thi.</td>
+                <tr v-for="q in review.questions" :key="q.thuTuCau">
+                  <td>{{ q.thuTuCau }}</td>
+                  <td class="text-left">{{ q.noiDung }}</td>
+                  <td>{{ chosenOptionText(q) }}</td>
+                  <td>{{ correctOptionText(q) }}</td>
+                  <td :class="isQuestionCorrect(q) ? 'text-green' : 'text-red'">
+                    {{ isQuestionCorrect(q) ? 'Đúng' : 'Sai' }}
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
         </section>
 
-        <section v-if="review" class="box">
-          <div class="box-title">Đáp án chi tiết · {{ review.tenKyThi }}</div>
-          <p v-if="!review.allowed" class="login-error">{{ review.message }}</p>
-          <div v-else>
-            <div v-for="q in review.questions" :key="q.thuTuCau" class="review-item">
-              <div><b>Câu {{ q.thuTuCau }}. {{ q.noiDung }}</b></div>
-              <div
-                v-for="opt in q.phuongAn"
-                :key="opt.maPhuongAn"
-                :class="{ correct: opt.laDapAnDung, chosen: opt.maPhuongAn === q.maPhuongAn && !opt.laDapAnDung }"
-              >
-                {{ opt.noiDung }}
-                <span v-if="opt.laDapAnDung"> (Đáp án đúng)</span>
-                <span v-else-if="opt.maPhuongAn === q.maPhuongAn"> (Bạn đã chọn)</span>
-              </div>
-            </div>
-          </div>
-        </section>
+        <div class="bottom-actions">
+          <button class="btn btn-blue" :disabled="!selectedResult" @click="viewReview(selectedResult)">Xem đáp án</button>
+          <button class="btn btn-blue" @click="goBack">Quay lại</button>
+        </div>
       </template>
 
-      <!-- Page 3: Tiếp nhận cấu trúc bài thi (Giáo viên) -->
+      <!-- Page 4: Nhập cấu trúc bài thi (Giáo viên) -->
       <template v-else-if="page === 'structure'">
-        <div class="toolbar-row">
-          <div class="inline-group">
-            <label>Môn thi:</label>
-            <select v-model="selectedSubjectFilter" class="w-lg">
-              <option v-for="s in subjects" :key="s.maMon" :value="s.maMon">{{ s.maMon }} - {{ s.tenMon }}</option>
+        <section class="box">
+          <div class="box-title">Thông tin cấu trúc đề thi</div>
+          <div class="inline-group" style="margin-bottom: 14px; gap: 18px">
+            <div class="inline-group">
+              <label>Mã cấu trúc:</label>
+              <input v-model="structureForm.maCauTruc" class="w-sm" placeholder="CT03">
+            </div>
+            <div class="inline-group">
+              <label>Môn học:</label>
+              <select v-model="structureForm.maMon" class="w-md">
+                <option v-for="s in subjects" :key="s.maMon" :value="s.maMon">{{ s.maMon }} - {{ s.tenMon }}</option>
+              </select>
+            </div>
+            <div class="inline-group">
+              <label>Tổng số câu:</label>
+              <input v-model.number="structureForm.tongSoCau" type="number" min="1" class="w-sm">
+            </div>
+            <div class="inline-group">
+              <label>Thời gian làm bài:</label>
+              <input v-model.number="structureForm.thoiGianLamBai" type="number" min="1" class="w-sm">
+              <span>phút</span>
+            </div>
+          </div>
+
+          <div class="box-title">Phân bổ câu hỏi theo chương / mức độ:</div>
+          <div class="inline-group" style="margin-bottom: 10px">
+            <input v-model="allocationDraft.chuong" placeholder="Tên chương" class="w-md">
+            <select v-model="allocationDraft.mucDo">
+              <option>Nhận biết</option>
+              <option>Thông hiểu</option>
+              <option>Vận dụng</option>
+              <option>Vận dụng cao</option>
             </select>
-            <button class="btn btn-outline" @click="showNewStructure = !showNewStructure">
-              {{ showNewStructure ? 'Đóng form thêm cấu trúc' : '＋ Nhập cấu trúc mới' }}
+            <input v-model.number="allocationDraft.soCau" type="number" min="1" class="w-sm">
+            <button type="button" class="btn btn-green" @click="addOrUpdateAllocation">
+              {{ editingAllocationIndex !== null ? 'Cập nhật dòng' : 'Nhập cấu trúc' }}
             </button>
           </div>
-        </div>
 
-        <section v-if="showNewStructure" class="box">
-          <div class="box-title">Nhập cấu trúc đề thi mới</div>
-          <form @submit.prevent="saveStructure">
-            <div class="form-grid-2">
-              <div class="form-field"><label>Mã cấu trúc:</label><input v-model="structureForm.maCauTruc" placeholder="CT03" required></div>
-              <div class="form-field"><label>Môn học:</label><select v-model="structureForm.maMon"><option v-for="s in subjects" :key="s.maMon" :value="s.maMon">{{ s.tenMon }}</option></select></div>
-              <div class="form-field"><label>Tổng số câu:</label><input v-model.number="structureForm.tongSoCau" type="number" min="1" required></div>
-              <div class="form-field"><label>Thời gian (phút):</label><input v-model.number="structureForm.thoiGianLamBai" type="number" min="1" required></div>
-            </div>
-            <div class="box-title" style="margin-top: 14px">Phân bổ câu hỏi</div>
-            <div v-for="(a, i) in structureForm.phanBo" :key="i" class="inline-group" style="margin-bottom: 8px">
-              <input v-model="a.chuong" placeholder="Tên chương" class="w-md">
-              <select v-model="a.mucDo">
-                <option>Nhận biết</option>
-                <option>Thông hiểu</option>
-                <option>Vận dụng</option>
-                <option>Vận dụng cao</option>
-              </select>
-              <input v-model.number="a.soCau" type="number" min="1" class="w-sm">
-              <button v-if="structureForm.phanBo.length > 1" type="button" class="btn btn-red" @click="removeAllocation(i)">×</button>
-            </div>
-            <div class="inline-group" style="margin-top: 10px">
-              <button type="button" class="btn btn-outline" @click="addAllocation">＋ Thêm dòng</button>
-              <button class="btn btn-green">Lưu cấu trúc</button>
-            </div>
-          </form>
-        </section>
-
-        <section class="box">
-          <div class="box-title">Cấu trúc đề thi (Bộ GD&amp;ĐT cung cấp)</div>
-          <div v-if="activeStructure">
-            <div class="inline-group" style="gap: 36px; margin-bottom: 12px">
-              <span><b>Tổng số câu:</b> {{ activeStructure.tongSoCau }} câu</span>
-              <span><b>Thời gian làm bài:</b> {{ activeStructure.thoiGianLamBai }} phút</span>
-            </div>
-            <div class="table-wrap">
-              <table class="grid-table">
-                <thead>
-                  <tr>
-                    <th>Chương</th>
-                    <th>Mức độ</th>
-                    <th>Số câu</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, idx) in activeStructure.phanBo" :key="idx">
-                    <td class="text-left">{{ row.chuong }}</td>
-                    <td>{{ row.mucDo }}</td>
-                    <td>{{ row.soCau }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="table-wrap">
+            <table class="grid-table">
+              <thead>
+                <tr>
+                  <th>Chương</th>
+                  <th>Mức độ</th>
+                  <th>Số câu</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, idx) in structureForm.phanBo" :key="idx">
+                  <td class="text-left">{{ row.chuong }}</td>
+                  <td>{{ row.mucDo }}</td>
+                  <td>{{ row.soCau }}</td>
+                  <td>
+                    <div class="inline-group" style="justify-content: center; gap: 6px">
+                      <button type="button" class="btn btn-blue btn-sm" @click="editAllocation(idx)">Sửa</button>
+                      <button type="button" class="btn btn-red btn-sm" @click="removeAllocation(idx)">Xóa</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <p v-else>Chưa có cấu trúc đề thi cho môn học này.</p>
         </section>
 
         <section class="box">
-          <div class="box-title">Thông tin kỳ thi</div>
-          <div class="form-grid-2">
-            <div class="form-field" style="grid-column: 1 / -1">
-              <label>Tên kỳ thi:</label>
-              <input v-model="examForm.tenKyThi" class="w-full" placeholder="Kỳ thi học kì 1 - Năm học 2026-2027">
-            </div>
-            <div class="form-field">
-              <label>Thời gian mở:</label>
-              <input v-model="examForm.thoiGianMo" type="datetime-local">
-            </div>
-            <div class="form-field">
-              <label>Thời gian đóng:</label>
-              <input v-model="examForm.thoiGianKetThuc" type="datetime-local">
-            </div>
+          <div class="box-title">Thông tin kỳ thi liên kết với cấu trúc</div>
+          <div class="form-field">
+            <label>Tên kỳ thi:</label>
+            <input v-model="structureForm.tenKyThi" class="w-full" placeholder="Kỳ thi Học kì 1, năm học 2026-2027">
           </div>
         </section>
 
         <div class="bottom-actions">
-          <button class="btn btn-green" :disabled="busy" @click="createExam">Lưu thông tin kỳ thi</button>
+          <button class="btn btn-green" :disabled="busy" @click="saveStructure">Lưu thông tin</button>
           <button class="btn btn-blue" @click="go('create')">Quay lại</button>
         </div>
       </template>
@@ -962,7 +1046,8 @@ onUnmounted(() => {
           <div class="inline-group">
             <label>Thang điểm:</label>
             <input v-model.number="examForm.thangDiem" type="number" step="0.5" min="1" class="w-sm">
-            <button class="btn btn-green" @click="go('questions')">Nhập câu hỏi</button>
+            <input ref="excelInput" type="file" accept=".xlsx" style="display: none" @change="onImportExcel">
+            <button class="btn btn-green" :disabled="busy" @click="excelInput?.click()">Nhập câu hỏi (File Excel)</button>
           </div>
         </div>
 
@@ -1015,61 +1100,7 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- Ngân hàng câu hỏi (Giáo viên) -->
-      <template v-else-if="page === 'questions'">
-        <div class="toolbar-row">
-          <div class="box-title" style="margin: 0">Ngân hàng câu hỏi ({{ questions.length }} câu)</div>
-          <button class="btn btn-green" @click="showQuestionForm = !showQuestionForm">＋ Thêm câu hỏi</button>
-        </div>
-
-        <section v-if="showQuestionForm" class="box">
-          <div class="box-title">Câu hỏi mới</div>
-          <form @submit.prevent="saveQuestion">
-            <div class="form-field" style="margin-bottom: 10px">
-              <label>Nội dung:</label>
-              <textarea v-model="questionForm.noiDung" rows="2" class="w-full" required></textarea>
-            </div>
-            <div class="form-grid-2">
-              <div class="form-field"><label>Môn học:</label><select v-model="questionForm.maMon"><option v-for="s in subjects" :key="s.maMon" :value="s.maMon">{{ s.tenMon }}</option></select></div>
-              <div class="form-field"><label>Chương:</label><input v-model="questionForm.chuong" required></div>
-              <div class="form-field"><label>Mức độ:</label><select v-model="questionForm.mucDo"><option>Nhận biết</option><option>Thông hiểu</option><option>Vận dụng</option><option>Vận dụng cao</option></select></div>
-              <div class="form-field"><label>Đáp án đúng:</label><select v-model.number="questionForm.dapAnDung"><option :value="0">Phương án A</option><option :value="1">Phương án B</option><option :value="2">Phương án C</option><option :value="3">Phương án D</option></select></div>
-              <div v-for="(_, i) in questionForm.phuongAn" :key="i" class="form-field">
-                <label>Phương án {{ 'ABCD'[i] }}:</label>
-                <input v-model="questionForm.phuongAn[i]" required>
-              </div>
-            </div>
-            <div class="bottom-actions"><button class="btn btn-green">Lưu câu hỏi</button></div>
-          </form>
-        </section>
-
-        <section class="box">
-          <div class="table-wrap">
-            <table class="grid-table">
-              <thead>
-                <tr>
-                  <th>Mã câu hỏi</th>
-                  <th>Nội dung</th>
-                  <th>Môn</th>
-                  <th>Chương</th>
-                  <th>Mức độ</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="q in questions" :key="q.maCauHoi">
-                  <td>{{ q.maCauHoi }}</td>
-                  <td class="text-left">{{ q.noiDung }}</td>
-                  <td>{{ q.tenMon }}</td>
-                  <td>{{ q.chuong }}</td>
-                  <td>{{ q.mucDo }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </template>
-
-      <!-- Page 5: Lập báo cáo kết quả thi (Giáo viên) -->
+      <!-- Page 6: Lập báo cáo kết quả thi (Giáo viên) -->
       <template v-else-if="page === 'reports'">
         <section class="box">
           <div class="box-title">Điều kiện lọc báo cáo</div>
@@ -1150,7 +1181,7 @@ onUnmounted(() => {
             <div class="form-field"><label>Họ và tên:</label><input v-model="userForm.hoTen" placeholder="Nguyễn Văn A"></div>
             <div class="form-field"><label>Ngày sinh:</label><input v-model="userForm.ngaySinh" type="date"></div>
             <div class="form-field"><label>Vai trò:</label><select v-model="userForm.loaiNguoiDung"><option value="HocSinh">Học sinh</option><option value="GiaoVien">Giáo viên</option><option value="QuanTriVien">Quản trị viên</option></select></div>
-            <div class="form-field"><label>Mật khẩu:</label><input v-model="userForm.matKhau" type="password" placeholder="Mặc định: 123456"></div>
+            <div class="form-field"><label>Mật khẩu:</label><input v-model="userForm.matKhau" type="password" placeholder="Mặc định: 12345678"></div>
             <div class="form-field"><label>Trạng thái:</label><select v-model="userForm.trangThai"><option value="Hoạt động">Hoạt động</option><option value="Đã khóa">Đã khóa</option></select></div>
           </div>
         </section>
@@ -1209,11 +1240,11 @@ onUnmounted(() => {
           <div class="form-grid-2">
             <div class="form-field"><label>Mã ca thi:</label><input v-model="callForm.maCaThi" :readonly="editingCall" placeholder="CA01"></div>
             <div class="form-field"><label>Tên kỳ thi:</label><input v-model="callForm.tenKyThi" placeholder="Kỳ thi Học kì 1, năm học 2026-2027"></div>
-            <div class="form-field"><label>Môn học:</label><select v-model="callForm.maMon"><option v-for="s in subjects" :key="s.maMon" :value="s.maMon">{{ s.maMon }} - {{ s.tenMon }}</option></select></div>
+            <div class="form-field"><label>Đề thi:</label><select v-model="callForm.maDe"><option v-for="e in exams" :key="e.maDe" :value="e.maDe">{{ e.maDe }} - {{ e.tenMon }} ({{ e.tongSoCau }} câu)</option></select></div>
             <div class="form-field"><label>Số lượt tối đa:</label><input v-model.number="callForm.soLuotLamToiDa" type="number" min="1" max="5"></div>
+            <div class="form-field"><label>Trạng thái:</label><select v-model="callForm.trangThai"><option value="Chờ mở">Chờ mở</option><option value="Đang mở">Đang mở</option><option value="Đã kết thúc">Đã kết thúc</option></select></div>
             <div class="form-field"><label>Thời gian mở:</label><input v-model="callForm.thoiGianMo" type="datetime-local"></div>
             <div class="form-field"><label>Thời gian đóng:</label><input v-model="callForm.thoiGianKetThuc" type="datetime-local"></div>
-            <div class="form-field"><label>Trạng thái:</label><select v-model="callForm.trangThai"><option value="Chờ mở">Chờ mở</option><option value="Đang mở">Đang mở</option><option value="Đã kết thúc">Đã kết thúc</option></select></div>
           </div>
         </section>
 
