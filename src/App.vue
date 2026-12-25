@@ -275,16 +275,6 @@ async function loadAll() {
   ];
   if (isStudent.value) {
     jobs.push(get('results').then(x => (results.value = x)));
-    try {
-      const active = await get('attempts/active');
-      if (active) {
-        attempt.value = active;
-        page.value = 'exam';
-        startTimer();
-      }
-    } catch (e) {
-      showError(e);
-    }
     clearInterval(pollHandle);
     pollHandle = setInterval(() => get('calls').then(x => (calls.value = x)).catch(() => {}), 20000);
   }
@@ -380,12 +370,15 @@ async function submitExam(automatic = false) {
   if (!attempt.value || submitting || (!automatic && !confirm('Nộp bài thi? Sau khi nộp không thể thay đổi đáp án.'))) return;
   submitting = true;
   try {
-    const result = await post(`attempts/${attempt.value.maBaiLam}/submit`, {});
+    const submittedAttemptId = attempt.value.maBaiLam;
+    const result = await post(`attempts/${submittedAttemptId}/submit`, {});
     clearInterval(timerHandle);
     attempt.value = null;
+    review.value = null;
     page.value = 'results';
     notice.value = `Đã nộp bài. Điểm của bạn: ${Number(result.diem).toFixed(2)}`;
     results.value = await get('results');
+    selectedResultId.value = submittedAttemptId;
   } catch (e) {
     showError(e, 'Không thể nộp bài');
   } finally {

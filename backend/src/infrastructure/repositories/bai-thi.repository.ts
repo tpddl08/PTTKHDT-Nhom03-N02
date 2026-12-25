@@ -30,9 +30,9 @@ export const attemptRepository = {
     return one('SELECT * FROM KetQuaThi WHERE maBaiLam=?',id);
   },
   results:(user:string)=>all('SELECT k.*,b.thoiDiemNop,c.tenKyThi,c.maCaThi,m.tenMon FROM KetQuaThi k JOIN BaiLam b ON b.maBaiLam=k.maBaiLam JOIN CaThi c ON c.maCaThi=b.maCaThi JOIN DeThi d ON d.maDe=c.maDe JOIN CauTrucBaiThi t ON t.maCauTruc=d.maCauTruc JOIN MonHoc m ON m.maMon=t.maMon WHERE b.maNguoiDung=? ORDER BY b.thoiDiemNop DESC',user),
-  reviewPolicy:(attempt:string,user:string)=>one<any>(`SELECT b.maBaiLam,c.tenKyThi,m.maMon,m.maChinhSach,p.choPhepXemDapAn,p.thoiDiemCoTheXem,
+  reviewPolicy:(attempt:string,user:string)=>one<any>(`SELECT b.maBaiLam,c.tenKyThi,m.maMon,
     (SELECT COUNT(*) FROM CaThi c2 JOIN DeThi d2 ON d2.maDe=c2.maDe JOIN CauTrucBaiThi t2 ON t2.maCauTruc=d2.maCauTruc WHERE t2.maMon=m.maMon AND c2.thoiGianKetThuc>?) AS caChuaKetThuc
-    FROM BaiLam b JOIN KetQuaThi k ON k.maBaiLam=b.maBaiLam JOIN CaThi c ON c.maCaThi=b.maCaThi JOIN DeThi d ON d.maDe=c.maDe JOIN CauTrucBaiThi t ON t.maCauTruc=d.maCauTruc JOIN MonHoc m ON m.maMon=t.maMon JOIN ChinhSachCongBo p ON p.maChinhSach=m.maChinhSach WHERE b.maBaiLam=? AND b.maNguoiDung=?`,now(),attempt,user),
+    FROM BaiLam b JOIN KetQuaThi k ON k.maBaiLam=b.maBaiLam JOIN CaThi c ON c.maCaThi=b.maCaThi JOIN DeThi d ON d.maDe=c.maDe JOIN CauTrucBaiThi t ON t.maCauTruc=d.maCauTruc JOIN MonHoc m ON m.maMon=t.maMon WHERE b.maBaiLam=? AND b.maNguoiDung=?`,now(),attempt,user),
   reviewQuestions:(attempt:string)=>all<any>(`SELECT x.thuTuCau,q.maCauHoi,q.noiDung,x.maPhuongAn FROM ChiTietBaiLam x JOIN CauHoi q ON q.maCauHoi=x.maCauHoi WHERE x.maBaiLam=? ORDER BY x.thuTuCau`,attempt),
   reviewChoices:(question:string)=>all<any>('SELECT maPhuongAn,noiDung,laDapAnDung FROM PhuongAn WHERE maCauHoi=? ORDER BY maPhuongAn',question),
   expired:()=>all('SELECT b.maBaiLam,b.maNguoiDung,c.thoiGianKetThuc,t.thoiGianLamBai,b.thoiDiemBatDau FROM BaiLam b JOIN CaThi c ON c.maCaThi=b.maCaThi JOIN DeThi d ON d.maDe=c.maDe JOIN CauTrucBaiThi t ON t.maCauTruc=d.maCauTruc WHERE b.trangThai=?','Đang làm')

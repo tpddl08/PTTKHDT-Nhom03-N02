@@ -46,11 +46,9 @@ export function results(userId:string){return attemptRepository.results(userId);
 export function reviewAttempt(id:string,userId:string){
   const policy=attemptRepository.reviewPolicy(id,userId);
   if(!policy)throw new AppError('Không tìm thấy kết quả bài thi',404);
-  const availableAt=new Date(policy.thoiDiemCoTheXem).getTime();
-  const allowed=Number(policy.choPhepXemDapAn)===1&&Number(policy.caChuaKetThuc)===0&&Date.now()>=availableAt;
+  const allowed=Number(policy.caChuaKetThuc)===0;
   if(!allowed){
-    const message=Number(policy.choPhepXemDapAn)!==1?'Nhà trường chưa cho phép xem đáp án.':Number(policy.caChuaKetThuc)>0?'Chỉ có thể xem đáp án sau khi tất cả ca thi của môn học kết thúc.':`Đáp án có thể được xem từ ${new Date(policy.thoiDiemCoTheXem).toLocaleString('vi-VN')}.`;
-    return {allowed:false,tenKyThi:policy.tenKyThi,message,thoiDiemCoTheXem:policy.thoiDiemCoTheXem};
+    return {allowed:false,tenKyThi:policy.tenKyThi,message:'Chỉ có thể xem đáp án sau khi tất cả ca thi của môn học kết thúc.'};
   }
   const questions=attemptRepository.reviewQuestions(id).map((question:Row)=>({...question,phuongAn:attemptRepository.reviewChoices(question.maCauHoi),maPhuongAn:question.maPhuongAn}));
   return {allowed:true,tenKyThi:policy.tenKyThi,questions};

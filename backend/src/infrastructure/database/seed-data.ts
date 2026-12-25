@@ -12,36 +12,35 @@ function seed() {
   const futureOpen = localDateTime(new Date(today.getTime() + 86400000));
   const futureClose = localDateTime(new Date(today.getTime() + 27 * 3600000));
 
-  // 1. Chính sách công bố đáp án
-  run('INSERT INTO ChinhSachCongBo VALUES(?,?,?)', 'CS01', 0, localDateTime(new Date(today.getTime() + 2 * 86400000)));
-  run('INSERT INTO ChinhSachCongBo VALUES(?,?,?)', 'CS02', 1, localDateTime(new Date(today.getTime() - 86400000)));
-
-  // 2. Người dùng (mật khẩu mặc định: 12345678)
-  const users: Array<[string, string, string, string, string | null, string | null, string | null, string | null]> = [
-    ['admin', 'Quản trị viên hệ thống', '1990-01-01', 'QuanTriVien', null, null, null, null],
-    ['gv001', 'Nguyễn Minh Tuấn', '1985-05-10', 'GiaoVien', null, null, 'GV001', 'Toán học'],
-    ['gv002', 'Trần Thị Lan', '1987-08-22', 'GiaoVien', null, null, 'GV002', 'Vật lý'],
-    ['gv003', 'Lê Hoàng Nam', '1986-11-14', 'GiaoVien', null, null, 'GV003', 'Hóa học'],
-    ['hs10-01', 'Phạm Gia Huy', '2010-02-11', 'HocSinh', 'HS1001', '10A1', null, null],
-    ['hs11-01', 'Võ Thị Mai', '2009-06-20', 'HocSinh', 'HS1101', '11A1', null, null],
-    ['hs001', 'Nguyễn Văn A', '2008-03-15', 'HocSinh', 'HS1201', '12A1', null, null],
-    ['hs002', 'Phạm Minh B', '2008-09-04', 'HocSinh', 'HS1202', '12A1', null, null],
-    ['hs003', 'Trần Thị C', '2008-07-22', 'HocSinh', 'HS1203', '12A2', null, null],
+  // 1. Người dùng (mật khẩu mặc định: 12345678) - đủ mọi vai trò & trạng thái
+  const users: Array<[string, string, string, string, string, string | null, string | null, string | null, string | null]> = [
+    ['admin', 'Quản trị viên hệ thống', '1990-01-01', 'Hoạt động', 'QuanTriVien', null, null, null, null],
+    ['gv001', 'Nguyễn Minh Tuấn', '1985-05-10', 'Hoạt động', 'GiaoVien', null, null, 'GV001', 'Toán học'],
+    ['gv002', 'Trần Thị Lan', '1987-08-22', 'Hoạt động', 'GiaoVien', null, null, 'GV002', 'Vật lý'],
+    ['gv003', 'Lê Hoàng Nam', '1986-11-14', 'Hoạt động', 'GiaoVien', null, null, 'GV003', 'Hóa học'],
+    ['gv004', 'Phạm Thu Hà', '1988-04-18', 'Hoạt động', 'GiaoVien', null, null, 'GV004', 'Tiếng Anh'],
+    ['hs10-01', 'Phạm Gia Huy', '2010-02-11', 'Hoạt động', 'HocSinh', 'HS1001', '10A1', null, null],
+    ['hs11-01', 'Võ Thị Mai', '2009-06-20', 'Hoạt động', 'HocSinh', 'HS1101', '11A1', null, null],
+    ['hs001', 'Nguyễn Văn A', '2008-03-15', 'Hoạt động', 'HocSinh', 'HS1201', '12A1', null, null],
+    ['hs002', 'Phạm Minh B', '2008-09-04', 'Hoạt động', 'HocSinh', 'HS1202', '12A1', null, null],
+    ['hs003', 'Trần Thị C', '2008-07-22', 'Hoạt động', 'HocSinh', 'HS1203', '12A2', null, null],
+    ['hs004', 'Đỗ Quốc Dũng', '2008-12-01', 'Bị khóa', 'HocSinh', 'HS1204', '12A2', null, null],
   ];
-  for (const [id, name, birth, role, student, group, teacher, subject] of users) {
+  for (const [id, name, birth, status, role, student, group, teacher, subject] of users) {
     run(
       'INSERT INTO NguoiDung VALUES(?,?,?,?,?,?,?,?,?,?)',
-      id, name, birth, passwordHash('12345678'), 'Hoạt động', role, student, group, teacher, subject
+      id, name, birth, passwordHash('12345678'), status, role, student, group, teacher, subject
     );
   }
 
-  // 3. Môn học
-  for (const [id, name, policy] of [
-    ['TOAN', 'Toán học', 'CS01'],
-    ['LY', 'Vật lý', 'CS02'],
-    ['HOA', 'Hóa học', 'CS02'],
+  // 2. Môn học (đúng theo RDM mới: maMon, tenMon)
+  for (const [id, name] of [
+    ['TOAN', 'Toán học'],
+    ['LY', 'Vật lý'],
+    ['HOA', 'Hóa học'],
+    ['ANH', 'Tiếng Anh'],
   ]) {
-    run('INSERT INTO MonHoc VALUES(?,?,?)', id, name, policy);
+    run('INSERT INTO MonHoc VALUES(?,?)', id, name);
   }
 
   // 4. Cấu trúc bài thi (mỗi đề 10 câu, chia rõ theo khối 10 / 11 / 12)
