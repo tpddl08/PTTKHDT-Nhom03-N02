@@ -24,7 +24,7 @@ function seed() {
     ['hs001', 'Nguyễn Văn A', '2008-03-15', 'Hoạt động', 'HocSinh', 'HS1201', '12A1', null, null],
     ['hs002', 'Phạm Minh B', '2008-09-04', 'Hoạt động', 'HocSinh', 'HS1202', '12A1', null, null],
     ['hs003', 'Trần Thị C', '2008-07-22', 'Hoạt động', 'HocSinh', 'HS1203', '12A2', null, null],
-    ['hs004', 'Đỗ Quốc Dũng', '2008-12-01', 'Bị khóa', 'HocSinh', 'HS1204', '12A2', null, null],
+    ['hs004', 'Đỗ Quốc Dũng', '2008-12-01', 'Đã khóa', 'HocSinh', 'HS1204', '12A2', null, null],
   ];
   for (const [id, name, birth, status, role, student, group, teacher, subject] of users) {
     run(

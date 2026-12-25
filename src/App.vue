@@ -300,16 +300,23 @@ async function loadAll() {
 }
 
 function go(id: string) {
+  if (attempt.value && id !== 'exam' && !confirm('Bạn đang làm bài thi dở. Chuyển sang màn hình khác có thể làm gián đoạn thời gian làm bài. Tiếp tục?')) {
+    return;
+  }
   error.value = '';
   notice.value = '';
   review.value = null;
   page.value = id;
+  if (id === 'results' && isStudent.value) get('results').then(x => (results.value = x)).catch(showError);
   if (id === 'reports') loadReport();
   if (id === 'users') fetchUsers();
   if (id === 'questions') get('questions').then(x => (questions.value = x)).catch(showError);
 }
 
 function logout() {
+  if (attempt.value && !confirm('Bạn đang làm bài thi dở. Bạn có chắc muốn đăng xuất?')) {
+    return;
+  }
   localStorage.removeItem('exam-user');
   token.value = '';
   user.value = null;
@@ -317,13 +324,16 @@ function logout() {
   review.value = null;
   page.value = '';
   error.value = '';
+  notice.value = '';
   clearInterval(timerHandle);
   clearInterval(pollHandle);
 }
 
 async function joinSelectedCall() {
-  if (!selectedCallId.value) return;
+  if (!selectedCallId.value || busy.value) return;
+  busy.value = true;
   error.value = '';
+  notice.value = '';
   try {
     attempt.value = await post(`calls/${selectedCallId.value}/join`, {});
     activeQuestion.value = 0;
@@ -332,6 +342,8 @@ async function joinSelectedCall() {
     startTimer();
   } catch (e) {
     showError(e, 'Không thể vào ca thi');
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -366,9 +378,34 @@ async function answer(option: any) {
   }
 }
 
+const answeredCount = computed(() =>
+  attempt.value ? attempt.value.cauHoi.filter((q: any) => !!q.maPhuongAn).length : 0
+);
+
+const totalAllocatedQuestions = computed(() =>
+  structureForm.phanBo.reduce((sum: number, row: any) => sum + (Number(row.soCau) || 0), 0)
+);
+
+function formatDuration(seconds: number) {
+  const s = Math.max(0, Math.round(seconds || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m} phút ${String(rem).padStart(2, '0')} giây`;
+}
+
 async function submitExam(automatic = false) {
-  if (!attempt.value || submitting || (!automatic && !confirm('Nộp bài thi? Sau khi nộp không thể thay đổi đáp án.'))) return;
+  if (!attempt.value || submitting) return;
+  if (!automatic) {
+    const remaining = attempt.value.cauHoi.length - answeredCount.value;
+    const msg = remaining > 0
+      ? `Bạn còn ${remaining} câu chưa chọn đáp án. Vẫn nộp bài thi?`
+      : 'Nộp bài thi? Sau khi nộp không thể thay đổi đáp án.';
+    if (!confirm(msg)) return;
+  }
   submitting = true;
+  busy.value = true;
+  error.value = '';
+  notice.value = '';
   try {
     const submittedAttemptId = attempt.value.maBaiLam;
     const result = await post(`attempts/${submittedAttemptId}/submit`, {});
@@ -383,6 +420,7 @@ async function submitExam(automatic = false) {
     showError(e, 'Không thể nộp bài');
   } finally {
     submitting = false;
+    busy.value = false;
   }
 }
 
@@ -411,7 +449,10 @@ function editAllocation(index: number) {
 }
 
 async function saveStructure() {
+  if (busy.value) return;
+  busy.value = true;
   error.value = '';
+  notice.value = '';
   try {
     const code = structureForm.maCauTruc.trim() || `CT${String(structures.value.length + 1).padStart(2, '0')}`;
     await post('structures', { ...structureForm, maCauTruc: code });
@@ -420,6 +461,8 @@ async function saveStructure() {
     structures.value = await get('structures');
   } catch (e) {
     showError(e, 'Không thể lưu cấu trúc');
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -447,9 +490,14 @@ async function createExam() {
       thoiGianKetThuc: '',
       soLuotLamToiDa: 1,
     });
-    const [nextCalls, nextExams] = await Promise.all([get('calls'), get('exams')]);
+    const [nextCalls, nextExams, nextStructures] = await Promise.all([
+      get('calls'),
+      get('exams'),
+      get('structures'),
+    ]);
     calls.value = nextCalls;
     exams.value = nextExams;
+    structures.value = nextStructures;
   } catch (e) {
     showError(e, 'Không thể tạo đề thi');
   } finally {
@@ -475,6 +523,7 @@ async function onImportExcel(event: Event) {
     notice.value = `Đã nhập ${res.imported} câu hỏi từ file Excel` + (res.skipped ? ` (bỏ qua ${res.skipped} dòng lỗi)` : '');
     if (res.errors?.length) error.value = res.errors.slice(0, 3).join(' | ');
     structures.value = await get('structures');
+    questions.value = await get('questions');
   } catch (e) {
     showError(e, 'Không thể nhập câu hỏi từ file Excel');
   } finally {
@@ -530,22 +579,35 @@ function resetUserForm() {
 }
 
 async function saveUser(isNew = false) {
+  if (busy.value) return;
+  if (!isNew && !editingUser.value) {
+    error.value = 'Vui lòng chọn tài khoản trong danh sách để sửa';
+    return;
+  }
+  busy.value = true;
   error.value = '';
+  notice.value = '';
   try {
     if (isNew) editingUser.value = false;
     await post('users', userForm);
     notice.value = isNew ? 'Đã thêm tài khoản mới' : 'Đã cập nhật tài khoản';
+    if (isNew) resetUserForm();
     await fetchUsers();
   } catch (e) {
     showError(e, 'Không thể lưu tài khoản');
+  } finally {
+    busy.value = false;
   }
 }
 
 async function toggleSelectedUser() {
-  if (!userForm.maNguoiDung) {
-    error.value = 'Vui lòng chọn tài khoản trong danh sách';
+  if (!userForm.maNguoiDung || busy.value) {
+    if (!userForm.maNguoiDung) error.value = 'Vui lòng chọn tài khoản trong danh sách';
     return;
   }
+  busy.value = true;
+  error.value = '';
+  notice.value = '';
   try {
     const res = await post(`users/${userForm.maNguoiDung}/toggle`, {});
     userForm.trangThai = res.trangThai;
@@ -553,25 +615,29 @@ async function toggleSelectedUser() {
     await fetchUsers();
   } catch (e) {
     showError(e);
+  } finally {
+    busy.value = false;
   }
 }
 
-async function deleteOrLockUser() {
-  if (!userForm.maNguoiDung) {
-    error.value = 'Vui lòng chọn tài khoản trong danh sách';
+async function deleteUser() {
+  if (!userForm.maNguoiDung || busy.value) {
+    if (!userForm.maNguoiDung) error.value = 'Vui lòng chọn tài khoản trong danh sách';
     return;
   }
-  if (confirm(`Nhấn OK để xóa tài khoản ${userForm.maNguoiDung}, hoặc Hủy để khóa/mở tài khoản.`)) {
-    try {
-      await del(`users/${encodeURIComponent(userForm.maNguoiDung)}`);
-      notice.value = 'Đã xóa tài khoản';
-      resetUserForm();
-      await fetchUsers();
-    } catch (e) {
-      showError(e);
-    }
-  } else {
-    await toggleSelectedUser();
+  if (!confirm(`Bạn có chắc muốn xóa tài khoản ${userForm.maNguoiDung}?`)) return;
+  busy.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    await del(`users/${encodeURIComponent(userForm.maNguoiDung)}`);
+    notice.value = 'Đã xóa tài khoản';
+    resetUserForm();
+    await fetchUsers();
+  } catch (e) {
+    showError(e);
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -646,6 +712,7 @@ async function removeCall() {
 }
 
 async function loadReport() {
+  error.value = '';
   try {
     const q = new URLSearchParams({
       call: selectedCall.value,
@@ -653,10 +720,20 @@ async function loadReport() {
       to: reportTo.value,
     });
     const data = await get(`reports?${q}`);
-    reportRows.value = reportSubject.value
+    const rows = reportSubject.value
       ? data.rows.filter((r: any) => r.tenMon === reportSubject.value)
       : data.rows;
-    reportStats.value = data.stats;
+    reportRows.value = rows;
+    if (reportSubject.value) {
+      const tongBai = rows.length;
+      const diemTrungBinh = tongBai
+        ? Math.round((rows.reduce((sum: number, r: any) => sum + Number(r.diem), 0) / tongBai) * 100) / 100
+        : 0;
+      const caoNhat = tongBai ? Math.max(...rows.map((r: any) => Number(r.diem))) : 0;
+      reportStats.value = { tongBai, diemTrungBinh, caoNhat };
+    } else {
+      reportStats.value = data.stats;
+    }
   } catch (e) {
     showError(e);
   }
@@ -788,7 +865,7 @@ onUnmounted(() => {
                 {{ c.maCaThi }} - {{ c.tenKyThi }} ({{ formatTimeRange(c.thoiGianMo, c.thoiGianKetThuc) }})
               </option>
             </select>
-            <button v-if="!attempt" class="btn btn-blue" :disabled="!selectedCallId" @click="joinSelectedCall">Vào thi</button>
+            <button v-if="!attempt" class="btn btn-blue" :disabled="!selectedCallId || busy" @click="joinSelectedCall">Vào thi</button>
           </div>
           <div v-if="attempt" class="timer-banner">Thời gian còn lại: {{ timer }}</div>
         </div>
@@ -824,12 +901,12 @@ onUnmounted(() => {
                 <button class="btn btn-blue" :disabled="activeQuestion === 0" @click="activeQuestion--">◀ Câu trước</button>
                 <button class="btn btn-blue" :disabled="activeQuestion >= attempt.cauHoi.length - 1" @click="activeQuestion++">Câu sau ▶</button>
               </div>
-              <button class="btn btn-red" @click="submitExam()">Nộp bài</button>
+              <button class="btn btn-red" :disabled="busy" @click="submitExam()">Nộp bài</button>
             </div>
           </section>
 
           <aside class="box">
-            <div class="box-title">Danh sách câu hỏi</div>
+            <div class="box-title">Danh sách câu hỏi (Đã làm: {{ answeredCount }} / {{ attempt.cauHoi.length }})</div>
             <div class="q-grid">
               <button
                 v-for="(q, i) in attempt.cauHoi"
@@ -902,12 +979,12 @@ onUnmounted(() => {
             <div class="summary-card text-red">
               Số câu sai: {{ selectedResult.soCauSai }} / {{ selectedResult.soCauDung + selectedResult.soCauSai }}
             </div>
-            <div class="summary-card">Tổng thời gian: {{ Math.max(1, Math.round(selectedResult.tongThoiGian / 60)) }} phút</div>
+            <div class="summary-card">Tổng thời gian: {{ formatDuration(selectedResult.tongThoiGian) }}</div>
           </div>
         </section>
 
         <section class="box">
-          <div class="box-title">Chi tiết đáp án (chỉ hiển thị khi nhà trường cho phép và mọi ca thi của môn đã kết thúc)</div>
+          <div class="box-title">Chi tiết đáp án (chỉ hiển thị khi mọi ca thi của môn đã kết thúc)</div>
           <p v-if="!selectedResult">Bạn chưa có kết quả thi.</p>
           <p v-else-if="!review" class="note-text">Nhấn "Xem đáp án" để kiểm tra chi tiết từng câu.</p>
           <p v-else-if="!review.allowed" class="login-error">{{ review.message }}</p>
@@ -969,7 +1046,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="box-title">Phân bổ câu hỏi theo chương / mức độ:</div>
+          <div class="box-title">Phân bổ câu hỏi theo chương / mức độ (Đã phân bổ: {{ totalAllocatedQuestions }} / {{ structureForm.tongSoCau }} câu):</div>
           <div class="inline-group" style="margin-bottom: 10px">
             <input v-model="allocationDraft.chuong" placeholder="Tên chương" class="w-md">
             <select v-model="allocationDraft.mucDo">
@@ -1002,7 +1079,7 @@ onUnmounted(() => {
                   <td>
                     <div class="inline-group" style="justify-content: center; gap: 6px">
                       <button type="button" class="btn btn-blue btn-sm" @click="editAllocation(idx)">Sửa</button>
-                      <button type="button" class="btn btn-red btn-sm" @click="removeAllocation(idx)">Xóa</button>
+                      <button type="button" class="btn btn-red btn-sm" :disabled="structureForm.phanBo.length <= 1" @click="removeAllocation(idx)">Xóa</button>
                     </div>
                   </td>
                 </tr>
@@ -1176,6 +1253,8 @@ onUnmounted(() => {
             <div class="form-field"><label>Vai trò:</label><select v-model="userForm.loaiNguoiDung"><option value="HocSinh">Học sinh</option><option value="GiaoVien">Giáo viên</option><option value="QuanTriVien">Quản trị viên</option></select></div>
             <div class="form-field"><label>Mật khẩu:</label><input v-model="userForm.matKhau" type="password" placeholder="Mặc định: 12345678"></div>
             <div class="form-field"><label>Trạng thái:</label><select v-model="userForm.trangThai"><option value="Hoạt động">Hoạt động</option><option value="Đã khóa">Đã khóa</option></select></div>
+            <div v-if="userForm.loaiNguoiDung === 'HocSinh'" class="form-field"><label>Lớp:</label><input v-model="userForm.lop" placeholder="Ví dụ: 12A1"></div>
+            <div v-if="userForm.loaiNguoiDung === 'GiaoVien'" class="form-field"><label>Bộ môn:</label><input v-model="userForm.boMon" placeholder="Ví dụ: Toán học"></div>
           </div>
         </section>
 
@@ -1212,9 +1291,10 @@ onUnmounted(() => {
         </section>
 
         <div class="bottom-actions">
-          <button class="btn btn-green" @click="saveUser(true)">Thêm</button>
-          <button class="btn btn-blue" @click="saveUser(false)">Sửa</button>
-          <button class="btn btn-red" @click="deleteOrLockUser">Xóa / Khóa</button>
+          <button class="btn btn-green" :disabled="busy" @click="saveUser(true)">Thêm</button>
+          <button class="btn btn-blue" :disabled="busy" @click="saveUser(false)">Sửa</button>
+          <button class="btn btn-blue" :disabled="busy" @click="toggleSelectedUser">Khóa / Mở khóa</button>
+          <button class="btn btn-red" :disabled="busy" @click="deleteUser">Xóa</button>
           <button class="btn btn-blue" @click="goBack">Quay lại</button>
         </div>
       </template>
@@ -1223,8 +1303,8 @@ onUnmounted(() => {
       <template v-else-if="page === 'catalog'">
         <div class="inline-group">
           <label>Tìm kiếm:</label>
-          <input v-model="catalogQuery" class="w-lg" placeholder="Nhập mã ca thi hoặc tên kỳ thi...">
-          <button class="btn btn-blue">Tìm kiếm</button>
+          <input v-model="catalogQuery" class="w-lg" placeholder="Lọc tự động theo mã ca thi hoặc tên kỳ thi...">
+          <button class="btn btn-blue" @click="calls = [...calls]">Tìm kiếm</button>
           <button class="btn btn-outline" @click="resetCallForm">Làm mới form</button>
         </div>
 
